@@ -1,0 +1,18 @@
+[package]
+name = "dopagaki-android"
+version = "0.2.0"
+edition = "2021"
+description = "Dopagaki calculator: thin Android layer (NativeActivity + OpenGL ES 3) over dopagaki-core / dopagaki-fx"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dopagaki-core = { path = "../dopagaki-core" }
+dopagaki-fx = { path = "../dopagaki-fx" }
+
+# NativeActivity glue + safe NDK wrappers (window / input). Only linked
+# into the Android target in practice; the crate itself is Android-only.
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+ndk = "0.9"

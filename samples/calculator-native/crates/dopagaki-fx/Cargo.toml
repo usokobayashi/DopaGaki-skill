@@ -1,0 +1,8 @@
+[package]
+name = "dopagaki-fx"
+version = "0.1.0"
+edition = "2021"
+description = "Dopagaki calculator: effects and game state with object pools (no per-frame allocation)"
+
+[dependencies]
+# Phase 2 will depend on dopagaki-core (item effects such as x2 use Dec).

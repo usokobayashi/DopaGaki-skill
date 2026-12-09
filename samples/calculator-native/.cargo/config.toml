@@ -1,0 +1,4 @@
+# Android (aarch64) cross-build linker: NDK r27c clang.
+# NDK path is relative to ~/workspace/android-build (existing layout is untouched).
+[target.aarch64-linux-android]
+linker = "/home/hatch/workspace/android-build/ndk/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"

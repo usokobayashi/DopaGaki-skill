@@ -1,0 +1,7 @@
+[package]
+name = "dopagaki-core"
+version = "0.1.0"
+edition = "2021"
+description = "Dopagaki calculator: UI-independent exact decimal calculation core (port of the mockup JS logic)"
+
+[dependencies]

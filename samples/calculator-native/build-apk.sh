@@ -21,7 +21,7 @@ mkdir -p build-apk/stage/lib/arm64-v8a dist
 "$BT/aapt2" compile --dir android/res -o build-apk/res.zip
 "$BT/aapt2" link -o build-apk/app-unsigned.apk -I "$AJAR" \
   --manifest android/AndroidManifest.xml build-apk/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 2 --version-name 0.2
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 3 --version-name 0.3
 
 # 3) Add the native library (stored; extractNativeLibs=true).
 cp build-apk/libdopagaki_android.so build-apk/stage/lib/arm64-v8a/

@@ -9,7 +9,7 @@ use crate::pool::Pool;
 
 /// Maximum simultaneous particles (sparks). The mockup's bursts stay well
 /// below this; the cap replaces unbounded DOM node creation.
-pub const MAX_PARTICLES: usize = 512;
+pub const MAX_PARTICLES: usize = 320;
 /// Maximum falling bonus items in the breakout game.
 pub const MAX_ITEMS: usize = 16;
 /// Maximum simultaneous balls in the breakout game (multiball cap).
@@ -18,8 +18,19 @@ pub const MAX_BALLS: usize = 5;
 /// `=` spans two rows and `0` spans two columns).
 pub const KEY_COUNT: usize = 22;
 
-/// Ball radius in design units (mockup: BALL_R = 8 at 400-unit width).
-pub const BALL_R: f32 = 8.0;
+/// Ball radius in design units (mockup latest: diameter 13, so radius 6.5).
+pub const BALL_R: f32 = 6.5;
+/// Game-mode key shrink (mockup latest: 0.60, packed toward the display).
+pub const GAME_KEY_SCALE: f32 = 0.60;
+/// Extra vertical row gap while packed (mockup: PACK_ROW_GAP_EXTRA = 6).
+pub const PACK_ROW_GAP_EXTRA: f32 = 6.0;
+/// Distance from keypad bottom to the bar (mockup latest: BAR_GAP = 44).
+pub const BAR_GAP: f32 = 44.0;
+/// Falling-item acceleration / terminal speed after the mockup slow-down.
+pub const ITEM_FALL_ACCEL: f32 = 430.0;
+pub const ITEM_FALL_MAX: f32 = 310.0;
+/// Extra horizontal catch tolerance around the paddle.
+pub const ITEM_CATCH_EXTRA: f32 = 22.0;
 /// Ball speed in design units per second; constant, as in the mockup.
 pub const BALL_SPEED: f32 = 330.0;
 /// Paddle width at scale 1.0 (mockup: 84 design units), height 12.
@@ -40,6 +51,12 @@ pub struct Particle {
     pub size: f32,
     /// Hue bucket index into the grade palette (blue→green→red→gold→rainbow).
     pub grade: u8,
+    /// Exact HSL colour from the mockup particle grammar.
+    pub hue: f32,
+    pub saturation: f32,
+    pub lightness: f32,
+    /// Life decay per second; `life` itself is normalised to 1 at spawn.
+    pub decay: f32,
 }
 
 /// Item kinds: the classic breakout trio (decided 2026-12-09 — items never
@@ -98,7 +115,7 @@ pub struct GameGeom {
     pub ball_r: f32,
 }
 
-/// A key's collision rectangle during the game (already shrunk to 0.78
+/// A key's collision rectangle during the game (already shrunk to 0.60 and packed upward
 /// about its centre by the layout side). `input == false` keys (C, ⌫,
 /// HIST) bounce the ball but are never input by it, as in the mockup.
 #[derive(Clone, Copy)]
@@ -496,10 +513,10 @@ impl BreakoutState {
             }
             let mut it = *self.items.get(i);
             // Falls straight down, accelerating like the mockup's items.
-            it.vy = (it.vy + 540.0 * dt).min(360.0);
+            it.vy = (it.vy + ITEM_FALL_ACCEL * dt).min(ITEM_FALL_MAX);
             it.y += it.vy * dt;
             if it.y >= geom.paddle_y - 4.0 {
-                if (it.x - self.paddle_x).abs() <= pw / 2.0 + 18.0 {
+                if (it.x - self.paddle_x).abs() <= pw / 2.0 + ITEM_CATCH_EXTRA {
                     let kind = it.kind;
                     self.items.retire(i);
                     self.apply_item(kind, geom);
@@ -599,13 +616,234 @@ impl Default for BreakoutState {
 }
 
 /// One scattered key clone (the 3D fly-off copies). The real keys never move;
-/// only these pooled clones animate.
-#[derive(Clone, Copy, Default)]
+/// only these pooled clones animate. The four control states mirror the
+/// mockup: start -> fast jump -> slow drift -> accelerating exit.
+#[derive(Clone, Copy)]
 pub struct ScatterClone {
     pub key_index: u8,
-    /// Progress 0.0..=1.0 through the fly-off (eased by the curve table).
-    pub t: f32,
+    pub elapsed: f32,
+    pub duration: f32,
     pub active: bool,
+    /// [tx, ty, tz, rz, rx, ry, uniform scale] at offsets 0/.22/.5/.84.
+    pub states: [[f32; 7]; 4],
+}
+
+impl Default for ScatterClone {
+    fn default() -> Self {
+        ScatterClone {
+            key_index: 0,
+            elapsed: 0.0,
+            duration: 0.845,
+            active: false,
+            states: [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]; 4],
+        }
+    }
+}
+
+/// Interpolated scatter pose. Scale is uniform; the 3D tilt is the only
+/// intentional glyph deformation and belongs to this scene-limited effect.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScatterPose {
+    pub tx: f32,
+    pub ty: f32,
+    pub tz: f32,
+    pub rz: f32,
+    pub rx: f32,
+    pub ry: f32,
+    pub scale: f32,
+    pub opacity: f32,
+}
+
+const SCATTER_EASE: [[f32; 4]; 3] = [
+    [0.17, 0.67, 0.30, 1.0],
+    [0.25, 0.60, 0.35, 1.0],
+    [0.80, 0.02, 1.0, 0.35],
+];
+
+/// Cubic-bezier y for x, solved by Newton iteration exactly as the mockup.
+/// Time stays uniform and only the state is warped by the curve; warping
+/// both would cancel the easing out.
+pub fn cubic_bezier_y(e: [f32; 4], x: f32) -> f32 {
+    let mut t = x.clamp(0.0, 1.0);
+    for _ in 0..6 {
+        let u = 1.0 - t;
+        let cx = 3.0 * u * u * t * e[0] + 3.0 * u * t * t * e[2] + t * t * t - x;
+        let dx = 3.0 * u * u * e[0] + 6.0 * u * t * (e[2] - e[0]) + 3.0 * t * t * (1.0 - e[2]);
+        if dx.abs() < 1e-5 {
+            break;
+        }
+        t = (t - cx / dx).clamp(0.0, 1.0);
+    }
+    let u = 1.0 - t;
+    3.0 * u * u * t * e[1] + 3.0 * u * t * t * e[3] + t * t * t
+}
+
+impl ScatterClone {
+    pub fn pose(&self) -> ScatterPose {
+        if !self.active {
+            return ScatterPose::default();
+        }
+        let p = (self.elapsed / self.duration.max(0.001)).clamp(0.0, 1.0);
+        const OFF: [f32; 4] = [0.0, 0.22, 0.5, 0.84];
+        let (seg, local) = if p < OFF[1] {
+            (0, p / OFF[1])
+        } else if p < OFF[2] {
+            (1, (p - OFF[1]) / (OFF[2] - OFF[1]))
+        } else if p < OFF[3] {
+            (2, (p - OFF[2]) / (OFF[3] - OFF[2]))
+        } else {
+            (2, 1.0)
+        };
+        let e = cubic_bezier_y(SCATTER_EASE[seg], local.clamp(0.0, 1.0));
+        let a = self.states[seg];
+        let b = self.states[seg + 1];
+        let lerp = |i: usize| a[i] + (b[i] - a[i]) * e;
+        ScatterPose {
+            tx: lerp(0),
+            ty: lerp(1),
+            tz: lerp(2),
+            rz: lerp(3),
+            rx: lerp(4),
+            ry: lerp(5),
+            scale: lerp(6),
+            opacity: if p <= 0.84 { 1.0 } else { (1.0 - (p - 0.84) / 0.16).clamp(0.0, 1.0) },
+        }
+    }
+}
+
+/// Fixed impact-frame geometry in the mockup's 400×400 burst box.
+/// Generated from the same fixed mulberry32 seed on every trigger, so the
+/// silhouette never changes between touches. Only the core radii follow
+/// the value string's size, as in the mockup.
+pub struct ImpactGeometry {
+    pub core: [(f32, f32); 26],
+    pub star: [(f32, f32); 152],
+    pub star_len: usize,
+    pub bands: [[(f32, f32); 18]; 7],
+    pub band_lens: [usize; 7],
+    pub band_count: usize,
+}
+
+struct Mulberry32(u32);
+
+impl Mulberry32 {
+    fn next01(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x6D2B_79F5);
+        let mut t = (self.0 ^ (self.0 >> 15)).wrapping_mul(1 | self.0);
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        ((t ^ (t >> 14)) as f64 / 4_294_967_296.0) as f32
+    }
+}
+
+fn jag(
+    rng: &mut Mulberry32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    segs: usize,
+    amp: f32,
+    notch: f32,
+    out: &mut [(f32, f32)],
+) -> usize {
+    let ex = x1 - x0;
+    let ey = y1 - y0;
+    let len = (ex * ex + ey * ey).sqrt().max(1.0);
+    let nx = -ey / len;
+    let ny = ex / len;
+    let mut n = 0;
+    for s in 1..segs {
+        let t = s as f32 / segs as f32;
+        let mut off = (rng.next01() * 2.0 - 1.0) * amp;
+        if rng.next01() < 0.32 {
+            off += if rng.next01() < 0.5 { -1.0 } else { 1.0 }
+                * notch
+                * (0.4 + rng.next01() * 0.6);
+        }
+        out[n] = (x0 + ex * t + nx * off, y0 + ey * t + ny * off);
+        n += 1;
+    }
+    n
+}
+
+impl ImpactGeometry {
+    pub fn generate(core_rx: f32, core_ry: f32) -> ImpactGeometry {
+        let mut rng = Mulberry32(20261209);
+        let (cx, cy) = (200.0, 200.0);
+        let mut core = [(0.0, 0.0); 26];
+        for (i, pt) in core.iter_mut().enumerate() {
+            let a = i as f32 / 26.0 * std::f32::consts::TAU;
+            let mut cr = 1.0 + (rng.next01() * 2.0 - 1.0) * 0.13;
+            if rng.next01() < 0.2 {
+                cr -= 0.1 * rng.next01();
+            }
+            *pt = (cx + a.cos() * core_rx * cr, cy + a.sin() * core_ry * cr);
+        }
+
+        let spikes = 15 + (rng.next01() * 5.0).floor() as usize;
+        let base_ang = rng.next01() * std::f32::consts::TAU;
+        let mut raw = [(0.0, 0.0); 38];
+        for i in 0..spikes {
+            let a_o = base_ang + i as f32 / spikes as f32 * std::f32::consts::TAU
+                + (rng.next01() - 0.5) * 0.24;
+            let r_o = 215.0 + rng.next01() * 120.0;
+            let a_i = base_ang + (i as f32 + 0.5) / spikes as f32 * std::f32::consts::TAU
+                + (rng.next01() - 0.5) * 0.24;
+            let r_i = 40.0 + rng.next01() * 50.0;
+            raw[i * 2] = (cx + a_o.cos() * r_o, cy + a_o.sin() * r_o);
+            raw[i * 2 + 1] = (cx + a_i.cos() * r_i, cy + a_i.sin() * r_i);
+        }
+        let mut star = [(0.0, 0.0); 152];
+        let mut star_len = 0;
+        for i in 0..spikes * 2 {
+            let p0 = raw[i];
+            let p1 = raw[(i + 1) % (spikes * 2)];
+            star[star_len] = p0;
+            star_len += 1;
+            let mut mid = [(0.0, 0.0); 3];
+            let n = jag(&mut rng, p0.0, p0.1, p1.0, p1.1, 4, 15.0, 13.0, &mut mid);
+            star[star_len..star_len + n].copy_from_slice(&mid[..n]);
+            star_len += n;
+        }
+
+        let band_count = 5 + (rng.next01() * 3.0).floor() as usize;
+        let mut bands = [[(0.0, 0.0); 18]; 7];
+        let mut band_lens = [0; 7];
+        for bi in 0..band_count {
+            let ang = if rng.next01() < 0.7 {
+                (if rng.next01() < 0.5 { 0.0 } else { std::f32::consts::PI })
+                    + (rng.next01() - 0.5) * 0.85
+            } else {
+                rng.next01() * std::f32::consts::TAU
+            };
+            let len = 330.0 + rng.next01() * 130.0;
+            let w0 = 10.0 + rng.next01() * 12.0;
+            let w1 = w0 * (1.05 + rng.next01() * 0.3);
+            let (px, py) = (ang.cos(), ang.sin());
+            let (nx, ny) = (-py, px);
+            let a = (cx + px * 34.0 + nx * w0, cy + py * 34.0 + ny * w0);
+            let b = (cx + px * len + nx * w1, cy + py * len + ny * w1);
+            let c = (cx + px * len - nx * w1, cy + py * len - ny * w1);
+            let d = (cx + px * 34.0 - nx * w0, cy + py * 34.0 - ny * w0);
+            let pts = &mut bands[bi];
+            let mut n = 0;
+            pts[n] = a;
+            n += 1;
+            n += jag(&mut rng, a.0, a.1, b.0, b.1, 7, 8.0, 10.0, &mut pts[n..]);
+            pts[n] = b;
+            n += 1;
+            n += jag(&mut rng, b.0, b.1, c.0, c.1, 2, 5.0, 5.0, &mut pts[n..]);
+            pts[n] = c;
+            n += 1;
+            n += jag(&mut rng, c.0, c.1, d.0, d.1, 7, 8.0, 10.0, &mut pts[n..]);
+            pts[n] = d;
+            n += 1;
+            n += jag(&mut rng, d.0, d.1, a.0, a.1, 2, 4.0, 4.0, &mut pts[n..]);
+            band_lens[bi] = n;
+        }
+
+        ImpactGeometry { core, star, star_len, bands, band_lens, band_count }
+    }
 }
 
 /// Global effects state shared by the calculator screen.
@@ -618,6 +856,14 @@ pub struct FxState {
     /// Calculation progress score driving the celebration grade
     /// (progress-based, never input-speed-based, per spec).
     pub progress: u32,
+    /// Screen-shake energy; shake amplitude follows trauma².
+    pub trauma: f32,
+    /// Remaining hit-stop time. Particles freeze; input never does.
+    pub hit_stop: f32,
+    /// Rotating hue for rainbow grade.
+    pub rainbow_hue: f32,
+    particle_cursor: usize,
+    rng: u32,
 }
 
 impl FxState {
@@ -628,19 +874,114 @@ impl FxState {
             breakout: BreakoutState::new(),
             pitch_stage: 0,
             progress: 0,
+            trauma: 0.0,
+            hit_stop: 0.0,
+            rainbow_hue: 0.0,
+            particle_cursor: 0,
+            rng: 0xA53A_9D01,
+        }
+    }
+
+    pub fn rand01(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        (x >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    pub fn add_trauma(&mut self, amount: f32) {
+        self.trauma = (self.trauma + amount).min(1.0);
+    }
+
+    /// Spawn sparks from one point, reusing pool slots when full.
+    pub fn spawn_particles(
+        &mut self,
+        x: f32,
+        y: f32,
+        n: usize,
+        power: f32,
+        hue: f32,
+        big: bool,
+        rainbow: bool,
+        mono: bool,
+    ) {
+        for _ in 0..n {
+            let idx = self.particles.spawn_or_reuse(self.particle_cursor);
+            self.particle_cursor = (idx + 1) % MAX_PARTICLES;
+            let a = self.rand01() * std::f32::consts::TAU;
+            let sp = (36.0 + self.rand01() * 88.0) * power * 0.45;
+            let size = if big { 2.6 + self.rand01() * 3.4 } else { 1.6 + self.rand01() * 2.0 };
+            let decay = 0.9 + self.rand01() * 0.9;
+            let particle_hue = if rainbow {
+                self.rand01() * 360.0
+            } else {
+                hue + (self.rand01() - 0.5) * 26.0
+            };
+            let p = self.particles.get_mut(idx);
+            p.x = x;
+            p.y = y;
+            p.vx = a.cos() * sp;
+            p.vy = a.sin() * sp - 42.0 * power * 0.45;
+            p.life = 1.0;
+            p.max_life = 1.0;
+            p.decay = decay;
+            p.size = size;
+            p.hue = particle_hue;
+            p.saturation = if mono { 0.0 } else { 95.0 };
+            p.lightness = if mono { 80.0 } else { 65.0 };
+            p.grade = 0;
+        }
+    }
+
+    /// Spawn sparks across the full rendered width of the value string,
+    /// never from a single box centre or right edge.
+    pub fn spawn_from_value_rect(
+        &mut self,
+        left: f32,
+        cy: f32,
+        width: f32,
+        height: f32,
+        n: usize,
+        power: f32,
+        hue: f32,
+        big: bool,
+        rainbow: bool,
+        mono: bool,
+    ) {
+        for _ in 0..n {
+            let x = left + self.rand01() * width.max(1.0);
+            let y = cy + (self.rand01() - 0.5) * (height * 0.72).max(10.0);
+            self.spawn_particles(x, y, 1, power, hue, big, rainbow, mono);
         }
     }
 
     /// Advance all time-based state by `dt` seconds. No allocation.
     pub fn tick(&mut self, dt: f32) {
-        // Particles: integrate and retire expired ones.
+        self.rainbow_hue = (self.rainbow_hue + dt * 280.0) % 360.0;
+        for clone in self.scatter.iter_mut() {
+            if clone.active {
+                clone.elapsed += dt;
+            }
+        }
+        if self.hit_stop > 0.0 {
+            self.hit_stop = (self.hit_stop - dt).max(0.0);
+            self.breakout.tick_timers(dt);
+            return;
+        }
+        self.trauma = (self.trauma - dt * 1.4).max(0.0);
+        let drag = 0.985f32.powf(dt * 60.0);
         let mut expired: [usize; MAX_PARTICLES] = [usize::MAX; MAX_PARTICLES];
         let mut expired_n = 0;
         self.particles.for_each_active_mut(|p| {
-            p.life -= dt;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.vy += 900.0 * dt; // gravity for sparks
+            p.vy += 300.0 * dt;
+            p.vx *= drag;
+            p.vy *= drag;
+            p.life -= p.decay.max(0.01) * dt;
+            p.max_life = 1.0;
         });
         for i in 0..MAX_PARTICLES {
             if self.particles.is_active(i) && self.particles.get(i).life <= 0.0 {
@@ -689,7 +1030,8 @@ mod tests {
         let idx = fx.particles.spawn().unwrap();
         let p = fx.particles.get_mut(idx);
         p.life = 0.05;
-        p.max_life = 0.05;
+        p.max_life = 1.0;
+        p.decay = 1.0;
         fx.tick(0.1);
         assert_eq!(fx.particles.active_count(), 0);
     }
@@ -808,4 +1150,48 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn latest_game_dimensions_are_synced() {
+        assert_eq!(BALL_R, 6.5);
+        assert_eq!(GAME_KEY_SCALE, 0.60);
+        assert_eq!(PACK_ROW_GAP_EXTRA, 6.0);
+        assert_eq!(BAR_GAP, 44.0);
+        assert_eq!(ITEM_FALL_ACCEL, 430.0);
+        assert_eq!(ITEM_FALL_MAX, 310.0);
+    }
+
+    #[test]
+    fn impact_geometry_is_fixed_between_triggers() {
+        let a = ImpactGeometry::generate(90.0, 55.0);
+        let b = ImpactGeometry::generate(90.0, 55.0);
+        assert_eq!(a.core, b.core);
+        assert_eq!(a.star_len, b.star_len);
+        assert_eq!(&a.star[..a.star_len], &b.star[..b.star_len]);
+        assert_eq!(a.band_count, b.band_count);
+        assert_eq!(a.bands, b.bands);
+        assert!((15..=19).contains(&(a.star_len / 8)));
+    }
+
+    #[test]
+    fn scatter_easing_is_not_linear_and_pose_ends_transparent() {
+        assert!((cubic_bezier_y(SCATTER_EASE[0], 0.5) - 0.5).abs() > 0.05);
+        let mut c = ScatterClone::default();
+        c.active = true;
+        c.duration = 1.0;
+        c.states[1][0] = 200.0;
+        c.states[3][0] = 900.0;
+        c.elapsed = 0.11;
+        let early = c.pose().tx;
+        c.elapsed = 1.0;
+        assert!(early > 0.0);
+        assert_eq!(c.pose().opacity, 0.0);
+    }
+
+    #[test]
+    fn particle_pool_reuses_slots_at_mockup_cap() {
+        let mut fx = FxState::new();
+        fx.spawn_particles(0.0, 0.0, MAX_PARTICLES + 25, 1.0, 210.0, false, false, false);
+        assert_eq!(fx.particles.active_count(), MAX_PARTICLES);
+    }
+
 }

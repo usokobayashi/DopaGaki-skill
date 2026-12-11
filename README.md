@@ -24,9 +24,10 @@ Web 版は演出の全仕様を1ファイルで試せるモックアップ、
 
 - Web モックアップ：仕様確定の正本。固有の数値・キー配置・演出順序は
   `samples/calculator-web/SPEC.md` に記録されている。
-- Rust ネイティブ版：フェーズ2（画面と入力）まで実装済み。
-  演出の全面移植と音・振動は未実装（引き継ぎ事項は
-  `samples/calculator-native/README.md`）。
+- Rust ネイティブ版：フェーズ3まで実装済み（寸法同期、音＝AAudio、
+  振動＝VibrationEffect、演出の移植）。実機での起動・描画・タッチ・
+  音・振動は未確認。残差分はコピー／貼り付け未実装と線画フォント
+  （詳細は `samples/calculator-native/README.md`）。
 - ネイティブ版のランチャーアイコン PNG はバイナリのため未収録。
   ビルドする場合は `android/res/` にアイコン素材を別途用意すること
   （adaptive icon の XML と背景色は収録済み）。

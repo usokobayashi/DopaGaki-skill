@@ -8,14 +8,15 @@
 //! no shader-compiler stack. The frame loop reuses one vertex batch and
 //! allocates nothing after warmup.
 //!
-//! Sound and vibration are intentionally not wired here yet (phase 3);
-//! the SOUND switch exists as UI state only. See the project README for
-//! the audio-path design notes.
+//! Phase 3 wires AAudio synth sound, JNI `VibrationEffect` vibration and
+//! SOUND-toggle persistence (a one-byte file in the internal data path).
 
 mod app;
+mod audio;
 mod calc;
 mod font;
 mod gl;
+mod vibration;
 
 pub use calc::{CalcEvent, CalcState};
 
@@ -100,6 +101,16 @@ impl PointerTracker {
 #[no_mangle]
 fn android_main(app: AndroidApp) {
     let mut state = App::new();
+    // SOUND persistence: one byte in the app-private internal data path.
+    let sound_file = app
+        .internal_data_path()
+        .map(|dir| dir.join("dopagaki.soundOn"));
+    let sound_on = sound_file
+        .as_ref()
+        .and_then(|path| std::fs::read(path).ok())
+        .map(|bytes| bytes.first().copied() != Some(b'0'))
+        .unwrap_or(true);
+    state.initialize_android(app.vm_as_ptr(), app.activity_as_ptr(), sound_on);
     let mut renderer: Option<Renderer> = None;
     let mut batch = Batch::new();
     let mut tracker = PointerTracker { active_id: None };
@@ -167,6 +178,12 @@ fn android_main(app: AndroidApp) {
             r.sync_size();
             let layout = Layout::compute(r.units_w, r.units_h);
             state.update(dt, &layout);
+            if state.sound_dirty {
+                state.sound_dirty = false;
+                if let Some(path) = &sound_file {
+                    let _ = std::fs::write(path, if state.sound_on { b"1" } else { b"0" });
+                }
+            }
             batch.clear();
             state.draw(&mut batch, &layout);
             if !r.frame(&batch, App::background()) {

@@ -69,11 +69,12 @@ dependencies = [
 
 [[package]]
 name = "dopagaki-android"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "android-activity",
  "dopagaki-core",
  "dopagaki-fx",
+ "jni",
  "ndk",
 ]
 

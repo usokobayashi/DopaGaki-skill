@@ -37,6 +37,18 @@ impl<T: Default, const N: usize> Pool<T, N> {
         None
     }
 
+    /// Take a slot, reusing `cursor` when the pool is full. This mirrors
+    /// the mockup particle pool: a burst never allocates or grows, it
+    /// overwrites the oldest-looking slot instead.
+    pub fn spawn_or_reuse(&mut self, cursor: usize) -> usize {
+        if let Some(idx) = self.spawn() {
+            return idx;
+        }
+        let idx = cursor % N;
+        self.items[idx] = T::default();
+        idx
+    }
+
     pub fn retire(&mut self, idx: usize) {
         if self.active[idx] {
             self.active[idx] = false;

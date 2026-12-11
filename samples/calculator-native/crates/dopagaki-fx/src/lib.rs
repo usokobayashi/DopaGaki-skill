@@ -10,7 +10,8 @@ pub mod state;
 
 pub use pool::Pool;
 pub use state::{
-    item_kind, Ball, BreakoutState, FxState, GameEvent, GameGeom, Item, KeyRect, Particle,
-    ScatterClone, BALL_R, BALL_SPEED, ITEM_DROP_CHANCE, KEY_COUNT, MAX_BALLS, MAX_ITEMS,
-    MAX_PARTICLES, PADDLE_H, PADDLE_W,
+    cubic_bezier_y, item_kind, Ball, BreakoutState, FxState, GameEvent, GameGeom, ImpactGeometry,
+    Item, KeyRect, Particle, ScatterClone, ScatterPose, BALL_R, BALL_SPEED, BAR_GAP,
+    GAME_KEY_SCALE, ITEM_CATCH_EXTRA, ITEM_DROP_CHANCE, ITEM_FALL_ACCEL, ITEM_FALL_MAX, KEY_COUNT,
+    MAX_BALLS, MAX_ITEMS, MAX_PARTICLES, PACK_ROW_GAP_EXTRA, PADDLE_H, PADDLE_W,
 };

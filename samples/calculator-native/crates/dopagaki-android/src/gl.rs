@@ -4,8 +4,8 @@
 //! draw call per frame. The batch buffer is allocated once and reused, so
 //! the frame loop performs no heap allocation after warmup.
 //!
-//! Coordinates are design units (width fixed at 400, height follows the
-//! surface aspect), origin top-left, y down — the same space the layout
+//! Coordinates are the fixed 420 × 933.33 (9:20) design stage,
+//! letterboxed into the surface, origin top-left, y down — the same space the layout
 //! and the fx state machines work in.
 
 use std::ffi::c_void;
@@ -173,21 +173,79 @@ impl Color {
 const STRIDE: usize = 9;
 
 /// A reusable triangle batch in design-unit coordinates.
+pub const DESIGN_W: f32 = 420.0;
+pub const DESIGN_H: f32 = 933.3333;
+
 pub struct Batch {
     verts: Vec<f32>,
+    shake_x: f32,
+    shake_y: f32,
+    shake_rot: f32,
 }
 
 impl Batch {
     pub fn new() -> Batch {
-        Batch { verts: Vec::with_capacity(STRIDE * 3 * 4096) }
+        Batch { verts: Vec::with_capacity(STRIDE * 3 * 4096), shake_x: 0.0, shake_y: 0.0, shake_rot: 0.0 }
     }
 
     pub fn clear(&mut self) {
         self.verts.clear();
+        self.shake_x = 0.0;
+        self.shake_y = 0.0;
+        self.shake_rot = 0.0;
+    }
+
+    /// Whole-screen shake transform (trauma² in the app layer). Rotation is
+    /// around the design centre; hit areas never see this transform.
+    pub fn set_shake(&mut self, x: f32, y: f32, rot_rad: f32) {
+        self.shake_x = x;
+        self.shake_y = y;
+        self.shake_rot = rot_rad;
+    }
+
+    pub fn reset_shake(&mut self) {
+        self.set_shake(0.0, 0.0, 0.0);
     }
 
     fn push(&mut self, x: f32, y: f32, c: Color, u: f32, v: f32, shape: f32) {
+        let (x, y) = if self.shake_rot != 0.0 {
+            let cx = DESIGN_W / 2.0;
+            let cy = DESIGN_H / 2.0;
+            let dx = x - cx;
+            let dy = y - cy;
+            let (sin, cos) = self.shake_rot.sin_cos();
+            (
+                cx + dx * cos - dy * sin + self.shake_x,
+                cy + dx * sin + dy * cos + self.shake_y,
+            )
+        } else {
+            (x + self.shake_x, y + self.shake_y)
+        };
         self.verts.extend_from_slice(&[x, y, c.r, c.g, c.b, c.a, u, v, shape]);
+    }
+
+    /// Filled polygon as a triangle fan around `centre` (impact burst).
+    pub fn polygon(&mut self, centre: (f32, f32), pts: &[(f32, f32)], c: Color) {
+        if pts.len() < 3 {
+            return;
+        }
+        for i in 0..pts.len() {
+            let a = pts[i];
+            let b = pts[(i + 1) % pts.len()];
+            self.push(centre.0, centre.1, c, 0.5, 0.5, 0.0);
+            self.push(a.0, a.1, c, 0.0, 0.0, 0.0);
+            self.push(b.0, b.1, c, 1.0, 0.0, 0.0);
+        }
+    }
+
+    /// Filled convex quad (scatter-cube face).
+    pub fn quad_pts(&mut self, pts: [(f32, f32); 4], c: Color) {
+        self.push(pts[0].0, pts[0].1, c, 0.0, 0.0, 0.0);
+        self.push(pts[1].0, pts[1].1, c, 1.0, 0.0, 0.0);
+        self.push(pts[2].0, pts[2].1, c, 1.0, 1.0, 0.0);
+        self.push(pts[0].0, pts[0].1, c, 0.0, 0.0, 0.0);
+        self.push(pts[2].0, pts[2].1, c, 1.0, 1.0, 0.0);
+        self.push(pts[3].0, pts[3].1, c, 0.0, 1.0, 0.0);
     }
 
     fn quad(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color, shape: f32) {
@@ -272,11 +330,13 @@ pub struct Renderer {
     u_size_loc: c_int,
     pub width_px: i32,
     pub height_px: i32,
-    /// Design units: width is fixed at 400, height follows the aspect.
+    /// Design units are the mockup's fixed 420 × 933.33 (9:20) stage.
     pub units_w: f32,
     pub units_h: f32,
-    /// Pixels per design unit (surface width / 400).
+    /// Pixels per design unit inside the letterboxed stage.
     pub scale: f32,
+    offset_x: f32,
+    offset_y: f32,
 }
 
 impl Renderer {
@@ -354,9 +414,11 @@ impl Renderer {
                 u_size_loc,
                 width_px: 0,
                 height_px: 0,
-                units_w: 400.0,
-                units_h: 800.0,
+                units_w: DESIGN_W,
+                units_h: DESIGN_H,
                 scale: 1.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
             };
             r.sync_size();
             Some(r)
@@ -374,17 +436,21 @@ impl Renderer {
             if w > 0 && h > 0 && (w != self.width_px || h != self.height_px) {
                 self.width_px = w;
                 self.height_px = h;
-                glViewport(0, 0, w, h);
-                self.scale = w as f32 / 400.0;
-                self.units_w = 400.0;
-                self.units_h = h as f32 / self.scale;
+                self.scale = (w as f32 / DESIGN_W).min(h as f32 / DESIGN_H);
+                self.units_w = DESIGN_W;
+                self.units_h = DESIGN_H;
+                self.offset_x = (w as f32 - DESIGN_W * self.scale) / 2.0;
+                self.offset_y = (h as f32 - DESIGN_H * self.scale) / 2.0;
             }
         }
     }
 
     /// Convert a surface pixel position to design units.
     pub fn to_units(&self, px: f32, py: f32) -> (f32, f32) {
-        (px / self.scale, py / self.scale)
+        (
+            (px - self.offset_x) / self.scale,
+            (py - self.offset_y) / self.scale,
+        )
     }
 
     /// Draw one frame: clear, upload the batch, draw, present.
@@ -392,6 +458,18 @@ impl Renderer {
     /// dropped.
     pub fn frame(&mut self, batch: &Batch, clear: Color) -> bool {
         unsafe {
+            // Clear the full surface first so letterbox bars are black, then
+            // draw the 9:20 stage centred inside it.
+            glViewport(0, 0, self.width_px.max(1), self.height_px.max(1));
+            glClearColor(0.0, 0.0, 0.0, 1.0);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glViewport(
+                self.offset_x.round() as c_int,
+                // GL viewport origin is bottom-left; offset_y is top-based.
+                (self.height_px as f32 - self.offset_y - DESIGN_H * self.scale).round() as c_int,
+                (DESIGN_W * self.scale).round().max(1.0) as c_int,
+                (DESIGN_H * self.scale).round().max(1.0) as c_int,
+            );
             glClearColor(clear.r, clear.g, clear.b, 1.0);
             glClear(GL_COLOR_BUFFER_BIT);
             let count = batch.vertex_count();

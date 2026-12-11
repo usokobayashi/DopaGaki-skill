@@ -1,6 +1,6 @@
 [package]
 name = "dopagaki-android"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Dopagaki calculator: thin Android layer (NativeActivity + OpenGL ES 3) over dopagaki-core / dopagaki-fx"
 
@@ -16,3 +16,5 @@ dopagaki-fx = { path = "../dopagaki-fx" }
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6", features = ["native-activity"] }
 ndk = "0.9"
+# JNI access to the Vibrator service (src/vibration.rs).
+jni = "0.22"

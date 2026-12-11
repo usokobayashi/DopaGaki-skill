@@ -182,3 +182,54 @@ pub fn draw_text(
     }
     w
 }
+
+
+/// Per-character presentation style. Only translation and *uniform* scale
+/// are representable here on purpose: glyphs must keep their shape (the
+/// squash feeling is carried by the display panel, glow, sparks, sound
+/// and vibration, never by non-uniform glyph scaling).
+#[derive(Clone, Copy)]
+pub struct CharStyle {
+    pub dx: f32,
+    pub dy: f32,
+    pub scale: f32,
+    pub color: Color,
+}
+
+impl CharStyle {
+    pub fn plain(color: Color) -> Self {
+        CharStyle { dx: 0.0, dy: 0.0, scale: 1.0, color }
+    }
+}
+
+/// Draw text where each character can be offset / uniformly scaled /
+/// recoloured by `style(index, char)`. The advance grid never moves, so
+/// neighbouring characters keep their places while one flies in.
+pub fn draw_text_styled<F: FnMut(usize, char) -> CharStyle>(
+    batch: &mut Batch,
+    text: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    align: Align,
+    mut style: F,
+) -> f32 {
+    let w = text_width(text, size);
+    let mut pen = match align {
+        Align::Left => x,
+        Align::Center => x - w / 2.0,
+        Align::Right => x - w,
+    };
+    for (i, ch) in text.chars().enumerate() {
+        let st = style(i, ch);
+        let csize = size * st.scale.max(0.01);
+        // Keep the glyph centred on its normal cell while it scales.
+        let cx = pen + advance(size) / 2.0 + st.dx;
+        let baseline = y + st.dy + (csize - size) / 2.0;
+        let one = [ch; 1];
+        let buf: String = one.iter().collect();
+        draw_text(batch, &buf, cx, baseline, csize, st.color, Align::Center);
+        pen += advance(size);
+    }
+    w
+}

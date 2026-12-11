@@ -347,9 +347,9 @@
       }
       .game-item.on { visibility: visible; }
       /* アイテムは種類が色と形と文字で分かるようにする: バー延長＝緑の丸薬型／分裂・増殖＝ピンクの角型／2つ発射＝青の丸薬型 */
-      .game-item.t-bar { border-color: #7dffb0; color: #7dffb0; border-radius: 999px; min-width: 76px; box-shadow: 0 0 12px hsla(140, 95%, 60%, .5); }
-      .game-item.t-split { border-color: #ff7ad9; color: #ff7ad9; border-radius: 7px; min-width: 76px; box-shadow: 0 0 12px hsla(322, 95%, 65%, .5); }
-      .game-item.t-launch { border-color: #7ac7ff; color: #7ac7ff; border-radius: 999px; min-width: 76px; box-shadow: 0 0 12px hsla(205, 95%, 65%, .5); }
+      .game-item.t-bar { border-color: #7dffb0; color: #7dffb0; border-radius: 999px; min-width: 44px; box-shadow: 0 0 12px hsla(140, 95%, 60%, .5); }
+      .game-item.t-split { border-color: #ff7ad9; color: #ff7ad9; border-radius: 7px; min-width: 44px; box-shadow: 0 0 12px hsla(322, 95%, 65%, .5); }
+      .game-item.t-launch { border-color: #7ac7ff; color: #7ac7ff; border-radius: 999px; min-width: 44px; box-shadow: 0 0 12px hsla(205, 95%, 65%, .5); }
       /* ---------- ブロック崩し: 玉とバーは専用の DOM 要素で出す（粒と共用のキャンバスには描かない）。
          位置は transform だけで動かす（left/top は触らない＝毎フレームのレイアウト計算が起きない）。
          バーはボタンではない: 常時そこに居る遊び道具で、押せる当たりだけを上下に広げてある ---------- */
@@ -722,7 +722,7 @@
               <li><b>履歴・コピー／貼り付けのUIはポップアップで出す。</b>常設の段として増やすと電卓が間延びするので、履歴パネル・貼り付け欄・コピー／貼り付けの選択はどれも電卓の上に浮かせて出す（ポップする動きつき）。閉じる専用の × は置かない: ×が他の操作と同じ大きさだと「メインの操作」に見えてしまうし、ポップアップ自体は小さいので、別のキーを押す・範囲外をタップするなど別の操作をすれば自然に消える方が合っている。そのためポップアップは操作を塞がない（全面を覆う覆いは敷かない）: 出ている間も他のキーは押せて、その操作をした時点でポップアップは消える。履歴で結果を選んだときも自動で閉じる。履歴パネルは、押した HIST キー（最上段右）の位置に最初の項目が重ならないよう、項目の前に空白を空ける。開いた直後に指のあった場所をそのまま押しても、何も起きず押し間違いにならない。</li>
               <li><b>音の ON/OFF は電卓の下側にも常設する。</b>サイドパネルの音トグルとは別に、本体の下側（キーの下）に SOUND トグルを置き、どちらとも連動する。設定は端末に記録され、次に開いたときも同じ状態で始まる。</li>
               <li><b>本体の比率はスマホ実機の 9:20 に固定する。</b>Nothing Phone (4a) Pro 級の 20:9 を全環境で使い、幅から高さを比率で決める。以前は高さが中身任せで約9:13の潰れた比率になり、縦長画面の条件でだけ伸びていたため、見る環境で「狭く／潰れて」見え方が変わっていた。キーは縦方向に伸縮して比率の中身を吸収する。</li>
-              <li><b>ブロック崩しミニゲーム。</b>入口はボタンではなく、キーパッドの下に常時居るバーそのもの。バーは待機中も薄く見えていて、押すとそのバーがそのまま明るくなってゲームのバーになる（別のアイコンやトグルボタンは置かず、出現・消滅なしに状態だけが変わるシームレスな切り替え）。もう一度バーを押すと玉が打ち出される。玉は基本1個で、状態は「バーの上で待機」と「飛行中」の2つだけ。アイテムで増えた玉が落ちたらその玉は消え、最後の1個が落ちたときだけバーに戻って待機に戻る。ブロック（キーパッド）とバーの距離は広めに取り、全体もやや上へ寄せて余白を作る。バーは指／ポインタの横移動で動く（ゲーム中はドラッグをページスクロールに取られない）。玉とバーは専用の要素で描くので、待機状態から常に見える。ゲーム中は各キーが0.60倍に小さくなり、さらに上に詰めて並ぶ（中心固定のまま縮めると空いた分が各キーの上下に分散してバー側の距離が増えないので、縮小したキーを行ごとに表示欄側へ寄せ、空いた分は全部バー側に回す）。詰め直しの行間（縦の間隔）は通常より6px広げるが、縮小を強めた分で詰めた全体の高さは前より低くなる。横方向はキーパッド自体も左右を詰めて圧縮する（小さくなるのはキーだけ）。玉（直径13px）はその間隔を縫って進める。ブロックとバーの距離を広げた分、アイテムが速く落ちて取りにくくならないよう、アイテムの落下加速度と最高速度は抑えてある。玉がキーに当たると、そのキーが実際に入力される（ブロック崩しとは言うがキーは壊れない＝破壊なし）。壁は左右と上が跳ね返し、上限は表示欄（計算結果）の下端（見た目は変えず、玉が計算結果より上へは行かない）。下側だけが開いている。アイテムは、玉がキーに当たったとき 2% の確率でだけ出る（玉が2個以上ある間は出ない）: 出たアイテムは当たった場所から真下へ落ちていき、バーで拾えたときだけ効果が発動する。効果は定番の3種で、種類は色と形と文字で見分ける（緑の丸薬型「BAR ×1.5」＝バーが1.5倍に伸びて、全ての玉を落とすまで持続／ピンクの角型「BALL ×2」＝今ある玉が倍に増える、上限5個／青の丸薬型「+2 BALLS」＝バーの位置から玉が2つ打ち出されて増える、上限5個の範囲で）。計算の値に触る効果は入れない。拾えなければ下へ抜けて消える。コンボは1ヒットで最大1つ、値が実際に変わったときだけ数えられ、5秒以内に次の変化があると伸び続ける（コンボは表示だけ）。ゲーム中は他のキー・SOUND トグル・表示欄のタップ／長押しは効かず、C をタップするとゲームが終わる（クリアとしては働かない）。</li>
+              <li><b>ブロック崩しミニゲーム。</b>入口はボタンではなく、キーパッドの下に常時居るバーそのもの。バーは待機中も薄く見えていて、押すとそのバーがそのまま明るくなってゲームのバーになる（別のアイコンやトグルボタンは置かず、出現・消滅なしに状態だけが変わるシームレスな切り替え）。もう一度バーを押すと玉が打ち出される。玉は基本1個で、状態は「バーの上で待機」と「飛行中」の2つだけ。アイテムで増えた玉が落ちたらその玉は消え、最後の1個が落ちたときだけバーに戻って待機に戻る。ブロック（キーパッド）とバーの距離は広めに取り、全体もやや上へ寄せて余白を作る。バーは指／ポインタの横移動で動く（ゲーム中はドラッグをページスクロールに取られない）。玉とバーは専用の要素で描くので、待機状態から常に見える。ゲーム中は各キーが0.60倍に小さくなり、さらに上に詰めて並ぶ（中心固定のまま縮めると空いた分が各キーの上下に分散してバー側の距離が増えないので、縮小したキーを行ごとに表示欄側へ寄せ、空いた分は全部バー側に回す）。詰め直しの行間（縦の間隔）は通常より6px広げるが、縮小を強めた分で詰めた全体の高さは前より低くなる。横方向はキーパッド自体も左右を詰めて圧縮する（小さくなるのはキーだけ）。玉（直径13px）はその間隔を縫って進める。ブロックとバーの距離を広げた分、アイテムが速く落ちて取りにくくならないよう、アイテムの落下加速度と最高速度は抑えてある。玉がキーに当たると、そのキーが実際に入力される（ブロック崩しとは言うがキーは壊れない＝破壊なし）。壁は左右と上が跳ね返し、上限は表示欄（計算結果）の下端（見た目は変えず、玉が計算結果より上へは行かない）。下側だけが開いている。アイテムは、玉がキーに当たったとき 2% の確率でだけ出る（玉が2個以上ある間は出ない）: 出たアイテムは当たった場所から真下へ落ちていき、バーで拾えたときだけ効果が発動する。効果は定番の3種で、種類は色と形で見分け、文字は結果の数だけ（緑の丸薬型「1.5x」〜「3x」＝取るたびにバーが0.5倍ずつ伸び、3倍まで。札の数字は取ったあとの倍率で、伸びきる分は出ない。全ての玉を落とすまで持続／ピンクの角型「2x」＝今ある玉が倍に増える、上限5個／青の丸薬型「+2」＝バーの位置から玉が2つ打ち出されて増える、上限5個の範囲で）。計算の値に触る効果は入れない。拾えなければ下へ抜けて消える。コンボは1ヒットで最大1つ、値が実際に変わったときだけ数えられ、5秒以内に次の変化があると伸び続ける（コンボは表示だけ）。ゲーム中は他のキー・SOUND トグル・表示欄のタップ／長押しは効かず、C をタップするとゲームが終わる（クリアとしては働かない）。</li>
               <li><b>軽量化は演出の量ではなく構造で行う。</b>粒（火花）はオブジェクトプール方式: 最大320個（従来と同じ数）の粒オブジェクトを最初に確保し、発生は空きの有効化、消滅は無効化だけで回すので、毎フレームの生成・破棄と GC 負荷がない。ブロック崩しも同じ考え方で、キー位置と画面寸法はゲーム開始時に1回だけ実測してキャッシュし、毎フレームの実測はしない。玉とバーの描画は transform だけ、アイテムと浮き出し表示もプール分の要素の使い回し。演出の量・見た目は従来どおり減らしていない。</li>
             </ul>
           </section>
@@ -2302,7 +2302,7 @@
       var heat = 0;              // 現在の進行スコア（この計算の中では下がらない）
       var collapseCount = 0;     // この計算で途中結果が確定した回数
       var completedCount = 0;    // この利用（セッション）で完了した計算の回数。画面には出さない。永続するレベル/解放ではなく、この利用の中だけの盛り上がり
-      var resultPitchStep = 0;   // ＝で結果が出た回数に連動するピッチの段上げ（0〜6段）。Cでクリアするまで維持する
+      var resultPitchStep = 0;   // 結果が出た回数（＝と、結果に掛けた √・%）に連動するピッチの段上げ（0〜6段）。Cでクリアするまで維持する
       var hueSpin = null;
       var TIERS = [
         { min: 1, hue: 210 },   // 青
@@ -2827,14 +2827,27 @@
       });
 
       /* ================= √（ルート） ================= */
+      // 整数の平方根の切り捨て（ニュートン法）。初期値は必ず真の値以上から始める
+      function bigIsqrt(n) {
+        if (n < 2n) return n;
+        var x = 10n ** BigInt(Math.ceil(n.toString().length / 2));
+        for (;;) {
+          var y = (x + n / x) >> 1n;
+          if (y >= x) return x;
+          x = y;
+        }
+      }
+      // √ も確定値なので10進の厳密計算にする（浮動小数点では12桁の値で下位の桁が誤る）。
+      // 小数12桁より1桁多く切り捨てで求め、dNorm の四捨五入で12桁に収める。
+      // 余分の1桁があれば、切り捨て値からの四捨五入は真の値の四捨五入と一致する
       function sqrtStr(s) {
-        var x = parseFloat(s);
-        if (isNaN(x) || x < 0) return null;
-        var r = Math.sqrt(x);
-        if (!isFinite(r)) return null;
-        if (Math.abs(r - Math.round(r)) < 1e-12) return String(Math.round(r));
-        var str = r.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
-        return str === "-0" ? "0" : str;
+        if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+        var d = dNorm(dParse(s));
+        if (d.m < 0n) return null;
+        if (d.m === 0n) return "0";
+        var t = Math.max(12, Math.ceil(d.s / 2)) + 1;
+        var r = bigIsqrt(d.m * 10n ** BigInt(2 * t - d.s));
+        return dStr(dNorm({ m: r, s: t }));
       }
       function segStartIndex() {
         for (var i = expr.length - 1; i > 0; i--) {
@@ -2854,6 +2867,9 @@
           if (r0 === null) { lastExpr = "√(" + before + ")"; errorState = true; justEval = false; playErrorFx(); return; }
           resultStr = r0; expr = r0; lastExpr = "√(" + before + ")"; lastResultRepeating = false;
           clearConst();
+          // 結果に掛けた √ も「結果が出た」として数える（完了回数とピッチの段上げ）
+          completedCount++;
+          resultPitchStep = Math.min(6, resultPitchStep + 1);
           addHistory("√(" + before + ")", r0, false);
           render("result");
           if (intensity > 0) {
@@ -2887,6 +2903,9 @@
         if (justEval) {
           resultStr = dStr(dDiv(dParse(resultStr), dParse("100")));
           expr = resultStr; lastResultRepeating = false; clearConst();
+          // 結果に掛けた % も「結果が出た」として数える（完了回数とピッチの段上げ）
+          completedCount++;
+          resultPitchStep = Math.min(6, resultPitchStep + 1);
           render("in");
           return;
         }
@@ -3147,7 +3166,7 @@
          アイテム: 玉がキーに当たったとき 2% の確率でだけ出る（玉が2個以上ある間は出さない＝定番ルール）。
          出たアイテムはその場から真下へ落ちていき、バーに当たれば拾えて効果が発動し、拾えなければ下へ抜けて消える。
          効果は定番の3種だけで、計算の値には一切触らない:
-         ①バー延長（緑）: バーが1.5倍に伸びる。全ての玉を落とす（待機に戻る）まで持続する
+         ①バー延長（緑）: 取るたびにバーが0.5倍ずつ伸びる（1.5x → 2x → 2.5x → 3x）。伸びきる分は出さない。全ての玉を落とす（待機に戻る）まで持続する
          ②分裂・増殖（ピンク）: 今ある玉が倍に増える（上限5個）
          ③2つ発射（青）: バーの位置から玉が2つ打ち出されて増える（上限5個の範囲で）
          ゲーム中、ユーザーのタップでは他のキーは機能しない。C だけはクリアとして働かず、タップでゲームが終了する。
@@ -3170,7 +3189,7 @@
       var GAME_KEY_SCALE = 0.60;      // ゲーム中のキーの縮小率（CSS の .phone.game-on .key の scale と一致させる）。縦の場が余るので前回（0.72）より強める
       var PACK_ROW_GAP_EXTRA = 6;     // 上に詰める際、行間（縦の間隔）を通常より広げる量（px）。キーを強く縮めた分で相殺され、詰めた全体は前より低くなる
       var BAR_GAP = 44;               // ブロック（キーパッド）とバーの距離。前回より広げて余白を取り、近さの圧迫感をなくす
-      var paddle = { w: 84, wide: false, x: 0, targetX: 0, h: 12 };
+      var paddle = { w: 84, scale: 1, x: 0, targetX: 0, h: 12 };
       /* ---------- 玉のプール: 最初から5個分の要素とオブジェクトを確保し、有効切り替えだけで回す ---------- */
       var ballPool = [];
       for (var bp0 = 0; bp0 < BALL_MAX; bp0++) {
@@ -3189,7 +3208,7 @@
       var gameGeom = null;            // 開始時にキャッシュする形状（毎フレームは読まない）
       var gamePy = 0;                 // バーの高さ（キャッシュ／待機レイアウトで更新）
       var lastPaddleW = 0;
-      function paddleW() { return paddle.wide ? paddle.w * 1.5 : paddle.w; }
+      function paddleW() { return paddle.w * paddle.scale; }
       function cacheGameGeom() {
         // ゲーム開始時に1回だけ実測する（startGame が game-on を付けてから呼ぶので、圧縮後の配置で測れる）。
         // 中心は getBoundingClientRect から取る: scale は中心基準なので、縮小の途中でも中心はレイアウトどおりになる。
@@ -3297,7 +3316,7 @@
         b0.flying = false; b0.vx = 0; b0.vy = 0; b0.lastKey = null;
         b0.x = paddle.x;
         b0.y = gamePy - BALL_R - 2;
-        paddle.wide = false; lastPaddleW = 0;
+        paddle.scale = 1; lastPaddleW = 0;
       }
       function startGame() {
         if (gameMode) return;
@@ -3388,7 +3407,7 @@
         }
         return added;
       }
-      /* ---------- 浮き出し表示（BAR ×1.5 / BALL ×2 / +2 BALLS）のプール: 要素は6個を先に作って使い回す ---------- */
+      /* ---------- 浮き出し表示（1.5x〜3x / 2x / +2）のプール: 要素は6個を先に作って使い回す ---------- */
       var popPool = [];
       for (var pp0 = 0; pp0 < 6; pp0++) {
         var popEl0 = document.createElement("div");
@@ -3420,7 +3439,7 @@
         var itemEl0 = document.createElement("div");
         itemEl0.className = "game-item";
         phone.appendChild(itemEl0);
-        itemPool.push({ el: itemEl0, active: false, x: 0, y: 0, vy: 0, type: "" });
+        itemPool.push({ el: itemEl0, active: false, x: 0, y: 0, vy: 0, type: "", barScale: 0 });
       }
       function clearItems() {
         for (var i = 0; i < itemPool.length; i++) { itemPool[i].active = false; itemPool[i].el.classList.remove("on"); }
@@ -3429,25 +3448,44 @@
         var slot = null;
         for (var i = 0; i < itemPool.length; i++) if (!itemPool[i].active) { slot = itemPool[i]; break; }
         if (!slot) return;  // 同時に落ちているアイテムがプール分あれば、それ以上は出さない
-        // 種類は色と形と文字で見分ける（CSS の t-bar / t-split / t-launch）
+        // 種類は色と形で見分け、文字は結果の数だけにする（説明の語を足すと読む手間が増え、
+        // 「何が2xになる？」と想像する余地が消える）。バー延長は「取ったら何倍になるか」を出す。
+        // バーがもう伸びきる分のバー延長は出さない（取っても何も起きない＝がっかりを作らない）
+        var nextBar = barScaleAfterFalling() + BAR_STEP;
         var pick = Math.random();
-        if (pick < 1 / 3) { slot.type = "bar"; slot.el.textContent = "BAR ×1.5"; }
-        else if (pick < 2 / 3) { slot.type = "split"; slot.el.textContent = "BALL ×2"; }
-        else { slot.type = "launch"; slot.el.textContent = "+2 BALLS"; }
+        if (nextBar > BAR_MAX + 1e-6) pick = 1 / 3 + pick * 2 / 3;
+        if (pick < 1 / 3) { slot.type = "bar"; slot.barScale = nextBar; slot.el.textContent = scaleLabel(nextBar); }
+        else if (pick < 2 / 3) { slot.type = "split"; slot.el.textContent = "2x"; }
+        else { slot.type = "launch"; slot.el.textContent = "+2"; }
         slot.el.className = "game-item on t-" + slot.type;
         slot.x = cx; slot.y = cy; slot.vy = 50;
         slot.active = true;
         slot.el.style.transform = "translate3d(" + slot.x + "px," + slot.y + "px,0) translate(-50%,-50%)";
       }
+      // バー延長は取るたびに伸びる（1.5x → 2x → 2.5x → 3x）。前は 1.5 倍で止まり、2個目を取っても変わらなかった
+      var BAR_STEP = 0.5, BAR_MAX = 3;
+      function scaleLabel(s) { return (Math.round(s * 10) / 10) + "x"; }
+      function barScaleAfterFalling() {
+        // 落下中のバー延長の札を含めた、取り切ったときの倍率（札の数字が後から変わらないようにする）
+        var s = paddle.scale;
+        for (var i = 0; i < itemPool.length; i++) {
+          var it = itemPool[i];
+          if (it.active && it.type === "bar" && it.barScale > s) s = it.barScale;
+        }
+        return s;
+      }
       function gameValueSig() { return expr + "|" + resultStr + "|" + justEval + "|" + errorState; }
       function applyItem(it) {
         // バーで拾えたときにだけ効果が発動する。効果は定番3種だけで、計算の値には一切触らない（コンボにも数えない）
         if (it.type === "bar") {
-          if (!paddle.wide) { paddle.wide = true; lastPaddleW = 0; gamePop(it.x, gamePy - 16, "BAR ×1.5", "#7dffb0"); }
+          // 札に出した倍率は必ず守る。先の札を取り逃しても、取った札の数字まで伸ばす
+          paddle.scale = Math.min(BAR_MAX, Math.max(paddle.scale + BAR_STEP, it.barScale || 0));
+          lastPaddleW = 0;
+          gamePop(it.x, gamePy - 16, scaleLabel(paddle.scale), "#7dffb0");
         } else if (it.type === "split") {
-          if (splitBalls() > 0) gamePop(it.x, gamePy - 16, "BALL ×2", "#ff7ad9");
+          if (splitBalls() > 0) gamePop(it.x, gamePy - 16, "2x", "#ff7ad9");
         } else if (it.type === "launch") {
-          if (launchExtraBalls() > 0) gamePop(it.x, gamePy - 16, "+2 BALLS", "#7ac7ff");
+          if (launchExtraBalls() > 0) gamePop(it.x, gamePy - 16, "+2", "#7ac7ff");
         }
         if (intensity > 0) tone({ freq: 740, type: "triangle", dur: 0.07, vol: 0.1 });
       }

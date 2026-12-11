@@ -25,6 +25,9 @@ pub const BALL_SPEED: f32 = 330.0;
 /// Paddle width at scale 1.0 (mockup: 84 design units), height 12.
 pub const PADDLE_W: f32 = 84.0;
 pub const PADDLE_H: f32 = 12.0;
+/// Paddle growth per caught wide item, and its ceiling.
+pub const PADDLE_SCALE_STEP: f32 = 0.5;
+pub const PADDLE_SCALE_MAX: f32 = 3.0;
 /// Item spawn chance on a key hit (mockup rule: 2%).
 pub const ITEM_DROP_CHANCE: f32 = 0.02;
 
@@ -60,6 +63,9 @@ pub struct Item {
     pub vy: f32,
     /// One of [`item_kind`] (0 = wide, 1 = split, 2 = launch two).
     pub kind: u8,
+    /// Wide items only: the paddle scale after catching it, shown on the
+    /// item's label. Fixed at spawn so the label never changes mid-fall.
+    pub bar_scale: f32,
     pub active_fall: bool,
 }
 
@@ -470,9 +476,29 @@ impl BreakoutState {
         }
     }
 
+    /// Paddle scale once every falling wide item has been caught.
+    fn bar_scale_after_falling(&self) -> f32 {
+        let mut s = self.paddle_scale;
+        for i in 0..MAX_ITEMS {
+            if self.items.is_active(i) {
+                let it = self.items.get(i);
+                if it.kind == item_kind::WIDE && it.bar_scale > s {
+                    s = it.bar_scale;
+                }
+            }
+        }
+        s
+    }
+
     fn spawn_item(&mut self, x: f32, y: f32) {
+        // A wide item that could no longer grow the paddle is never
+        // offered: catching an item must always visibly do something.
+        let next_bar = self.bar_scale_after_falling() + PADDLE_SCALE_STEP;
+        let mut pick = self.rand01();
+        if next_bar > PADDLE_SCALE_MAX + 1e-4 {
+            pick = 1.0 / 3.0 + pick * 2.0 / 3.0;
+        }
         if let Some(idx) = self.items.spawn() {
-            let pick = self.rand01();
             let it = self.items.get_mut(idx);
             it.x = x;
             it.y = y;
@@ -484,6 +510,7 @@ impl BreakoutState {
             } else {
                 item_kind::LAUNCH2
             };
+            it.bar_scale = next_bar;
             it.active_fall = true;
         }
     }
@@ -503,6 +530,11 @@ impl BreakoutState {
                     let kind = it.kind;
                     self.items.retire(i);
                     self.apply_item(kind, geom);
+                    if kind == item_kind::WIDE {
+                        // Honour the number on the label even if an earlier
+                        // wide item was missed.
+                        self.paddle_scale = self.paddle_scale.max(it.bar_scale).min(PADDLE_SCALE_MAX);
+                    }
                     self.push_event(GameEvent::ItemCaught(kind));
                 } else if it.y > geom.bottom + 28.0 {
                     self.items.retire(i);
@@ -526,7 +558,8 @@ impl BreakoutState {
     pub fn apply_item(&mut self, kind: u8, geom: &GameGeom) {
         match kind {
             item_kind::WIDE => {
-                self.paddle_scale = 1.5;
+                // Every catch grows the paddle: 1.5x → 2x → 2.5x → 3x.
+                self.paddle_scale = (self.paddle_scale + PADDLE_SCALE_STEP).min(PADDLE_SCALE_MAX);
             }
             item_kind::SPLIT => {
                 // Every flying ball splits in two (mirrored x velocity),
@@ -653,6 +686,14 @@ impl FxState {
         }
         self.breakout.tick_timers(dt);
     }
+
+    /// Whether anything time-based is still moving. When false, the screen
+    /// is static and the app layer can skip rendering until the next input.
+    pub fn is_animating(&self) -> bool {
+        self.particles.active_count() > 0
+            || self.breakout.running
+            || self.scatter.iter().any(|s| s.active)
+    }
 }
 
 impl Default for FxState {
@@ -681,6 +722,17 @@ mod tests {
         g.tick_timers(6.0);
         g.on_value_changed();
         assert_eq!(g.combo, 0, "window expired, combo restarts");
+    }
+
+    #[test]
+    fn animating_only_while_something_moves() {
+        let mut fx = FxState::new();
+        assert!(!fx.is_animating());
+        let i = fx.particles.spawn().unwrap();
+        fx.particles.get_mut(i).life = 0.1;
+        assert!(fx.is_animating());
+        fx.tick(0.2);
+        assert!(!fx.is_animating(), "idle again once the last spark retires");
     }
 
     #[test]
@@ -732,6 +784,49 @@ mod tests {
         let mut served = false;
         g.take_events(|ev| served |= ev == GameEvent::Served);
         assert!(served);
+    }
+
+    #[test]
+    fn wide_grows_on_every_catch_and_is_not_offered_when_full() {
+        let gm = geom();
+        let mut g = BreakoutState::new();
+        g.start(200.0);
+        for want in [1.5, 2.0, 2.5, 3.0] {
+            g.apply_item(item_kind::WIDE, &gm);
+            assert_eq!(g.paddle_scale, want, "each catch grows the paddle");
+        }
+        // At the ceiling, spawned items are never wide (nothing would happen).
+        for n in 0..200 {
+            g.items.clear();
+            g.seed_rng(n);
+            g.spawn_item(100.0, 200.0);
+            assert_ne!(g.items.get(0).kind, item_kind::WIDE);
+        }
+        // Labels are fixed at spawn and count falling wide items too.
+        let mut g = BreakoutState::new();
+        g.start(200.0);
+        let mut labels = Vec::new();
+        for n in 0..400 {
+            if labels.len() == 3 {
+                break;
+            }
+            g.seed_rng(n);
+            g.spawn_item(100.0, 200.0);
+            for i in 0..MAX_ITEMS {
+                if g.items.is_active(i) && g.items.get(i).kind != item_kind::WIDE {
+                    g.items.retire(i);
+                }
+            }
+            let falling: Vec<f32> = (0..MAX_ITEMS)
+                .filter(|&i| g.items.is_active(i))
+                .map(|i| g.items.get(i).bar_scale)
+                .collect();
+            if falling.len() > labels.len() {
+                labels = falling;
+            }
+        }
+        labels.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(labels, vec![1.5, 2.0, 2.5]);
     }
 
     #[test]

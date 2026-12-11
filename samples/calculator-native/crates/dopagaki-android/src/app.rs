@@ -12,7 +12,7 @@
 //! game, the ball's collision rectangles — never the touch grid.
 
 use dopagaki_fx::{
-    item_kind, GameEvent, GameGeom, KeyRect, BALL_R, KEY_COUNT, MAX_PARTICLES, PADDLE_H, PADDLE_W,
+    item_kind, GameEvent, GameGeom, Item, KeyRect, BALL_R, KEY_COUNT, MAX_PARTICLES, PADDLE_H, PADDLE_W,
 };
 
 use crate::calc::{CalcEvent, CalcState};
@@ -268,10 +268,19 @@ fn item_color(kind: u8) -> Color {
     }
 }
 
-fn item_label(kind: u8) -> &'static str {
-    match kind {
-        item_kind::WIDE => "BAR",
-        item_kind::SPLIT => "×2",
+/// Item capsules show only the resulting number (user feedback 2026-12-09):
+/// a bare "2x" lets the player guess "balls double?" and enjoy being right.
+/// A wide item shows the paddle scale it will produce, so every catch
+/// visibly grows the number.
+fn item_label(it: &Item) -> &'static str {
+    match it.kind {
+        item_kind::WIDE => match (it.bar_scale * 2.0).round() as u32 {
+            0..=3 => "1.5x",
+            4 => "2x",
+            5 => "2.5x",
+            _ => "3x",
+        },
+        item_kind::SPLIT => "2x",
         _ => "+2",
     }
 }
@@ -288,11 +297,21 @@ pub struct App {
     pressed: [f32; KEY_COUNT],
     pointer_down: bool,
     particle_seed: u32,
+    /// Something changed since the last presented frame.
+    dirty: bool,
+    /// Display strings are rebuilt only when the calculator changes, so
+    /// drawing a frame formats nothing.
+    text_dirty: bool,
+    txt_value: String,
+    txt_expr: String,
+    txt_hist: Vec<String>,
+    txt_combo: String,
+    combo_shown: u32,
 }
 
 impl App {
     pub fn new() -> App {
-        App {
+        let mut app = App {
             calc: CalcState::new(),
             fx: dopagaki_fx::FxState::new(),
             sound_on: true,
@@ -300,23 +319,73 @@ impl App {
             pressed: [0.0; KEY_COUNT],
             pointer_down: false,
             particle_seed: 0x1234_5678,
-        }
+            dirty: true,
+            text_dirty: true,
+            txt_value: String::new(),
+            txt_expr: String::new(),
+            txt_hist: Vec::with_capacity(8),
+            txt_combo: String::new(),
+            combo_shown: 0,
+        };
+        app.refresh_text();
+        app
     }
 
     pub fn background() -> Color {
         COL_BG
     }
 
+    /// Request a redraw (input, window events, surface changes).
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Whether the next loop iteration has to render. A static screen with
+    /// no input is not redrawn at all.
+    pub fn needs_frame(&self) -> bool {
+        self.dirty || self.pressed.iter().any(|&p| p > 0.0) || self.fx.is_animating()
+    }
+
+    /// Called after a frame has been presented.
+    pub fn frame_presented(&mut self) {
+        self.dirty = false;
+    }
+
+    /// Rebuild the cached display strings if the calculator or the combo
+    /// changed. Allocates only on change, never per frame.
+    fn refresh_text(&mut self) {
+        if self.text_dirty {
+            self.text_dirty = false;
+            self.txt_value = self.calc.value_line();
+            self.txt_expr = self.calc.expr_line();
+            self.txt_hist.clear();
+            for h in self.calc.history.iter().take(8) {
+                let mut line = format!("{} = {}", crate::calc::fmt_expr(&h.expr), crate::calc::fmt_num_str(&h.result));
+                if h.repeating {
+                    line.push('…');
+                }
+                self.txt_hist.push(line);
+            }
+        }
+        let combo = self.fx.breakout.combo;
+        if combo != self.combo_shown {
+            self.combo_shown = combo;
+            self.txt_combo = format!("COMBO {combo}");
+        }
+    }
+
     // ------------------------------------------------------------ input
 
     pub fn on_touch_down(&mut self, x: f32, y: f32, layout: &Layout) {
         self.pointer_down = true;
+        self.dirty = true;
         if self.hist_open {
             let n = self.calc.history.len().min(8);
             for i in 0..n {
                 if layout.hist_row(i).contains(x, y) {
                     let v = self.calc.history[i].result.clone();
                     self.calc.reuse_result(&v);
+                    self.text_dirty = true;
                     self.hist_open = false;
                     return;
                 }
@@ -380,6 +449,8 @@ impl App {
     /// path, exactly like the mockup's `routeKey`).
     pub fn route_key(&mut self, idx: usize, layout: &Layout) {
         self.pressed[idx] = 1.0;
+        self.dirty = true;
+        self.text_dirty = true;
         let ev = match KEY_DEFS[idx].key {
             Key::Digit(d) => self.calc.press_digit(d),
             Key::Dot => self.calc.press_digit('.'),
@@ -434,9 +505,13 @@ impl App {
             *p = (*p - dt / 0.15).max(0.0);
         }
         self.fx.tick(dt);
-        if !self.fx.breakout.running {
-            return;
+        if self.fx.breakout.running {
+            self.update_game(dt, layout);
         }
+        self.refresh_text();
+    }
+
+    fn update_game(&mut self, dt: f32, layout: &Layout) {
         let geom = layout.game_geom();
         let keys = layout.game_keys();
         self.fx.breakout.update(dt, &geom, &keys);
@@ -473,12 +548,12 @@ impl App {
     pub fn draw(&self, batch: &mut Batch, layout: &Layout) {
         let game = self.fx.breakout.running;
 
-        // Display: expression sub-line and the big value line.
-        let expr = self.calc.expr_line();
+        // Display: expression sub-line and the big value line (cached text).
+        let expr = &self.txt_expr;
         if !expr.is_empty() {
-            draw_text(batch, &expr, layout.units_w - PAD_X, layout.expr_baseline, 15.0, COL_EXPR, Align::Right);
+            draw_text(batch, expr, layout.units_w - PAD_X, layout.expr_baseline, 15.0, COL_EXPR, Align::Right);
         }
-        let value = self.calc.value_line();
+        let value = &self.txt_value;
         let vlen = value.chars().count();
         let vsize = if self.calc.error {
             36.0
@@ -492,7 +567,7 @@ impl App {
             22.0
         };
         let vcol = if self.calc.error { COL_ERROR } else { COL_VALUE };
-        draw_text(batch, &value, layout.units_w - PAD_X, layout.value_baseline, vsize, vcol, Align::Right);
+        draw_text(batch, value, layout.units_w - PAD_X, layout.value_baseline, vsize, vcol, Align::Right);
 
         // Keys. In game mode they are drawn shrunk to 0.78 about their
         // centres; the touch grid above stays the layout grid.
@@ -539,17 +614,12 @@ impl App {
         if self.hist_open {
             let p = layout.hist_panel;
             batch.rounded_rect(p.x, p.y, p.w, p.h, 14.0, COL_PANEL);
-            if self.calc.history.is_empty() {
+            if self.txt_hist.is_empty() {
                 draw_text(batch, "NO HISTORY", p.cx(), p.y + 44.0, 16.0, COL_EXPR, Align::Center);
             } else {
-                for i in 0..self.calc.history.len().min(8) {
+                for (i, line) in self.txt_hist.iter().enumerate() {
                     let row = layout.hist_row(i);
-                    let h = &self.calc.history[i];
-                    let mut line = format!("{} = {}", crate::calc::fmt_expr(&h.expr), crate::calc::fmt_num_str(&h.result));
-                    if h.repeating {
-                        line.push('…');
-                    }
-                    draw_text(batch, &line, row.x + 8.0, row.y + 21.0, 14.0, COL_LABEL, Align::Left);
+                    draw_text(batch, line, row.x + 8.0, row.y + 21.0, 14.0, COL_LABEL, Align::Left);
                 }
             }
         }
@@ -581,7 +651,7 @@ impl App {
                     let it = bo.items.get(i);
                     let col = item_color(it.kind);
                     batch.rounded_rect(it.x - 20.0, it.y - 10.0, 40.0, 20.0, 10.0, col.with_alpha(0.92));
-                    draw_text(batch, item_label(it.kind), it.x, it.y + 3.6, 10.0, Color::rgb(0.05, 0.06, 0.09), Align::Center);
+                    draw_text(batch, item_label(it), it.x, it.y + 3.6, 10.0, Color::rgb(0.05, 0.06, 0.09), Align::Center);
                 }
             }
             // HUD: launch hint and combo (display only, per spec).
@@ -589,8 +659,7 @@ impl App {
                 draw_text(batch, "TAP TO LAUNCH", layout.units_w / 2.0, layout.bar_zone.y - 12.0, 13.0, COL_EXPR, Align::Center);
             }
             if bo.combo > 0 {
-                let label = format!("COMBO {}", bo.combo);
-                draw_text(batch, &label, PAD_X, layout.bar_zone.y - 12.0, 13.0, Color::rgb(1.0, 0.85, 0.35), Align::Left);
+                draw_text(batch, &self.txt_combo, PAD_X, layout.bar_zone.y - 12.0, 13.0, Color::rgb(1.0, 0.85, 0.35), Align::Left);
             }
         }
 
@@ -619,5 +688,38 @@ impl App {
 impl Default for App {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_screen_needs_no_frames() {
+        let layout = Layout::compute(400.0, 820.0);
+        let mut app = App::new();
+        assert!(app.needs_frame(), "first frame is always drawn");
+        app.frame_presented();
+        assert!(!app.needs_frame(), "idle screen is not redrawn");
+
+        // Pressing = on 5+3 changes the text and starts the press flash
+        // and the spark burst.
+        let idx = |k: Key| KEY_DEFS.iter().position(|d| d.key == k).unwrap();
+        for k in [Key::Digit('5'), Key::Op('+'), Key::Digit('3'), Key::Equals] {
+            app.route_key(idx(k), &layout);
+        }
+        app.update(0.016, &layout);
+        assert_eq!(app.txt_value, "8");
+        assert_eq!(app.txt_expr, "5+3 =");
+        app.frame_presented();
+        assert!(app.needs_frame(), "flash and sparks still animating");
+
+        // Once the flash and the sparks are over, rendering stops again.
+        for _ in 0..120 {
+            app.update(0.016, &layout);
+            app.frame_presented();
+        }
+        assert!(!app.needs_frame());
     }
 }

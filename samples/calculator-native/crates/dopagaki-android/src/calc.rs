@@ -192,8 +192,7 @@ impl CalcState {
                 self.const_op = last_op_operand(&e);
                 self.push_history(e, out.value.clone(), out.repeating);
                 if !was_just_eval {
-                    self.completed_count += 1;
-                    self.pitch_stage = (self.pitch_stage + 1).min(6);
+                    self.count_result();
                 }
                 CalcEvent::Result {
                     repdigit: is_repdigit(&out.value),
@@ -251,6 +250,7 @@ impl CalcState {
                     self.last_repeating = false;
                     self.const_op = None;
                     self.push_history(format!("√({before})"), r.clone(), false);
+                    self.count_result();
                     CalcEvent::Result { value: r, repeating: false, repdigit: is_repdigit(&self.result.clone()) }
                 }
             }
@@ -294,6 +294,7 @@ impl CalcState {
                 self.expr = r;
                 self.last_repeating = false;
                 self.const_op = None;
+                self.count_result();
                 return CalcEvent::Changed;
             }
             return CalcEvent::NoChange;
@@ -325,6 +326,13 @@ impl CalcState {
         self.just_eval = false;
         self.error = false;
         self.const_op = None;
+    }
+
+    /// A result came out (`=`, or √ / % applied to a result): count the
+    /// calculation and raise the pitch one stage (max 6, reset only by C).
+    fn count_result(&mut self) {
+        self.completed_count += 1;
+        self.pitch_stage = (self.pitch_stage + 1).min(6);
     }
 
     fn push_history(&mut self, expr: String, result: String, repeating: bool) {
@@ -377,35 +385,13 @@ pub fn is_repdigit(s: &str) -> bool {
     t.bytes().all(|b| b == first) && first.is_ascii_digit()
 }
 
-/// Port of the mockup's `sqrtStr`: f64 square root, exact integers stay
-/// integers, everything else is 12 decimal places with zeros trimmed.
+/// Port of the mockup's `sqrtStr`: exact decimal square root rounded to
+/// 12 fractional digits (a √ result is a confirmed value, so no f64).
 fn sqrt_str(s: &str) -> Option<String> {
-    let x: f64 = s.parse().ok()?;
-    if x < 0.0 || !x.is_finite() {
+    if s.is_empty() || s == "-" {
         return None;
     }
-    let r = x.sqrt();
-    if !r.is_finite() {
-        return None;
-    }
-    if (r - r.round()).abs() < 1e-12 {
-        let v = r.round();
-        if v.abs() < 9.0e15 {
-            return Some(format!("{}", v as i64));
-        }
-        return Some(format!("{v:.0}"));
-    }
-    let mut t = format!("{r:.12}");
-    while t.ends_with('0') {
-        t.pop();
-    }
-    if t.ends_with('.') {
-        t.pop();
-    }
-    if t == "-0" {
-        t = "0".to_string();
-    }
-    Some(t)
+    Dec::parse(s).sqrt().map(|d| d.to_string_dec())
 }
 
 /// Thousands separators for one plain decimal string (display only; the
@@ -599,6 +585,26 @@ mod tests {
         let mut c = calc_after("16=");
         c.press_sqrt();
         assert_eq!(c.result, "4");
+        // Exact √ even where f64 loses the low digits.
+        let mut c = calc_after("999999999998");
+        c.press_sqrt();
+        assert_eq!(c.expr, "999999.999999");
+    }
+
+    #[test]
+    fn sqrt_and_percent_on_result_count_as_results() {
+        let mut c = calc_after("16=");
+        assert_eq!((c.pitch_stage, c.completed_count), (1, 1));
+        c.press_sqrt();
+        assert_eq!((c.pitch_stage, c.completed_count), (2, 2));
+        c.press_percent();
+        assert_eq!(c.result, "0.04");
+        assert_eq!((c.pitch_stage, c.completed_count), (3, 3));
+        // Pressing = again on a plain value (no constant) is not a new result.
+        c.press_equals();
+        assert_eq!(c.pitch_stage, 3);
+        // Negative repdigits count (decided 2026-12-09).
+        assert!(is_repdigit("-111"));
     }
 
     #[test]

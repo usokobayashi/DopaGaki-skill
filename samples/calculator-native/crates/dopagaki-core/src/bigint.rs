@@ -317,9 +317,13 @@ impl BigInt {
                 let prod = other.mul_small(d);
                 rem = Self::sub_mag(&rem, &prod.mag);
             }
-            let qpos = i as isize - (other.mag.len() as isize - 1);
-            if qpos >= 0 {
-                quotient[qpos as usize] = d;
+            // The digit found after bringing down limb i is the quotient's
+            // coefficient of BASE^i. Positions above the quotient length
+            // always get d == 0 (the remainder is still below the divisor).
+            if i < quotient.len() {
+                quotient[i] = d;
+            } else {
+                debug_assert_eq!(d, 0);
             }
         }
         let mut q = BigInt { neg: self.neg != other.neg, mag: quotient };
@@ -327,6 +331,26 @@ impl BigInt {
         let mut r = BigInt { neg: self.neg, mag: rem };
         r.normalize();
         (q, r)
+    }
+
+    /// Floor square root of a non-negative value (Newton's method).
+    /// Returns `None` for negative input. The start value 10^ceil(d/2)
+    /// is never below the true root, so the iteration decreases monotonically.
+    pub fn isqrt(&self) -> Option<Self> {
+        if self.neg {
+            return None;
+        }
+        if self.cmp(&Self::from_i64(2)) == Ordering::Less {
+            return Some(self.clone());
+        }
+        let mut x = Self::pow10(self.num_digits().div_ceil(2));
+        loop {
+            let y = x.add(&self.divmod(&x).0).divmod_small(2).0;
+            if y.cmp(&x) != Ordering::Less {
+                return Some(x);
+            }
+            x = y;
+        }
     }
 
     pub fn rem(&self, other: &Self) -> Self {
@@ -415,6 +439,27 @@ mod tests {
         let (q, r) = bi("121932631112635269").divmod(&bi("987654321"));
         assert_eq!(q.to_decimal_string(), "123456789");
         assert_eq!(r.to_decimal_string(), "0");
+        // Multi-limb divisors (>= 1e9): the quotient digit position used to
+        // be shifted by (divisor limbs - 1), so these came out wrong.
+        let (q, r) = bi("121932631112635269").divmod(&bi("123456789"));
+        assert_eq!(q.to_decimal_string(), "987654321");
+        assert_eq!(r.to_decimal_string(), "0");
+        let (q, r) = bi("1000000000000000000000000").divmod(&bi("1234567890"));
+        assert_eq!(q.to_decimal_string(), "810000007371000");
+        assert_eq!(r.to_decimal_string(), "82810000");
+        let (q, r) = bi("123456789012000000000000").divmod(&bi("987654321098"));
+        assert_eq!(q.to_decimal_string(), "124999998860");
+        assert_eq!(r.to_decimal_string(), "675926051720");
+    }
+
+    #[test]
+    fn isqrt_floor() {
+        assert_eq!(bi("0").isqrt().unwrap().to_decimal_string(), "0");
+        assert_eq!(bi("1").isqrt().unwrap().to_decimal_string(), "1");
+        assert_eq!(bi("8").isqrt().unwrap().to_decimal_string(), "2");
+        assert_eq!(bi("9").isqrt().unwrap().to_decimal_string(), "3");
+        assert_eq!(bi("900000000000000000000000000").isqrt().unwrap().to_decimal_string(), "30000000000000");
+        assert!(bi("-4").isqrt().is_none());
     }
 
     #[test]

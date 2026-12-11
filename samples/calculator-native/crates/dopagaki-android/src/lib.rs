@@ -105,22 +105,18 @@ fn android_main(app: AndroidApp) {
     let mut tracker = PointerTracker { active_id: None };
     let mut last = Instant::now();
     let mut exit = false;
+    // Layout is computed once per surface size, not per frame.
+    let mut layout: Option<Layout> = None;
 
     while !exit {
-        // While a surface exists we poll with a short timeout and render
-        // every iteration; without one we can afford to block longer.
-        let timeout = if renderer.is_some() {
+        // Animating: poll briefly and render every iteration. Static
+        // screen: block until input or a window event (with a long
+        // fallback timeout) and render nothing in between.
+        let timeout = if renderer.is_some() && state.needs_frame() {
             Some(Duration::from_millis(10))
         } else {
-            Some(Duration::from_millis(100))
+            Some(Duration::from_millis(1000))
         };
-
-        // The layout depends on the current surface; input handling below
-        // uses the most recent one (rebuilt each frame below).
-        let mut frame_layout: Option<Layout> = None;
-        if let Some(r) = renderer.as_ref() {
-            frame_layout = Some(Layout::compute(r.units_w, r.units_h));
-        }
 
         app.poll_events(timeout, |poll| match poll {
             PollEvent::Main(MainEvent::Destroy) => exit = true,
@@ -128,7 +124,7 @@ fn android_main(app: AndroidApp) {
                 renderer = None;
             }
             PollEvent::Main(MainEvent::InputAvailable) => {
-                if let (Some(r), Some(layout)) = (renderer.as_ref(), frame_layout.as_ref()) {
+                if let (Some(r), Some(layout)) = (renderer.as_ref(), layout.as_ref()) {
                     if let Ok(mut iter) = app.input_events_iter() {
                         while iter.next(|iev| {
                             if let InputEvent::MotionEvent(motion) = iev {
@@ -139,6 +135,8 @@ fn android_main(app: AndroidApp) {
                     }
                 }
             }
+            // Resize, redraw requests, focus, resume...: redraw once.
+            PollEvent::Main(_) => state.mark_dirty(),
             _ => {}
         });
         if exit {
@@ -155,25 +153,35 @@ fn android_main(app: AndroidApp) {
                 // renderer is dropped on TerminateWindow before the
                 // window goes away.
                 renderer = Renderer::new(raw);
+                layout = None;
+                state.mark_dirty();
             }
             (false, None) => renderer = None,
             _ => {}
         }
 
-        if let Some(r) = renderer.as_mut() {
-            let now = Instant::now();
-            let dt = (now - last).as_secs_f32().min(0.05);
-            last = now;
-            r.sync_size();
-            let layout = Layout::compute(r.units_w, r.units_h);
-            state.update(dt, &layout);
-            batch.clear();
-            state.draw(&mut batch, &layout);
-            if !r.frame(&batch, App::background()) {
-                renderer = None;
+        match renderer.as_mut() {
+            Some(r) if state.needs_frame() => {
+                let now = Instant::now();
+                let dt = (now - last).as_secs_f32().min(0.05);
+                last = now;
+                if r.sync_size() || layout.is_none() {
+                    layout = Some(Layout::compute(r.units_w, r.units_h));
+                }
+                if let Some(l) = layout.as_ref() {
+                    state.update(dt, l);
+                    batch.clear();
+                    state.draw(&mut batch, l);
+                    if r.frame(&batch, App::background()) {
+                        state.frame_presented();
+                    } else {
+                        renderer = None;
+                    }
+                }
             }
-        } else {
-            last = Instant::now();
+            // Nothing to draw: keep the clock fresh so the next animation
+            // starts from a small dt instead of the idle gap.
+            _ => last = Instant::now(),
         }
     }
 }

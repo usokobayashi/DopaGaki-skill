@@ -10,7 +10,7 @@
 //! effect ever moves them.
 
 use dopagaki_fx::{
-    item_kind, GameEvent, GameGeom, ImpactGeometry, KeyRect, BALL_R, BAR_GAP, GAME_KEY_SCALE,
+    item_kind, GameEvent, GameGeom, ImpactGeometry, Item, KeyRect, BALL_R, BAR_GAP, GAME_KEY_SCALE,
     KEY_COUNT, MAX_BALLS, MAX_ITEMS, MAX_PARTICLES, PACK_ROW_GAP_EXTRA, PADDLE_H, PADDLE_W,
 };
 
@@ -324,10 +324,19 @@ fn item_color(kind: u8) -> Color {
     }
 }
 
-fn item_label(kind: u8) -> &'static str {
-    match kind {
-        item_kind::WIDE => "BAR",
-        item_kind::SPLIT => "×2",
+/// Item capsules show only the resulting number (user feedback 2026-12-09):
+/// a bare "2x" lets the player guess "balls double?" and enjoy being right.
+/// A wide item shows the paddle scale it will produce, so every catch
+/// visibly grows the number.
+fn item_label(it: &Item) -> &'static str {
+    match it.kind {
+        item_kind::WIDE => match (it.bar_scale * 2.0).round() as u32 {
+            0..=3 => "1.5x",
+            4 => "2x",
+            5 => "2.5x",
+            _ => "3x",
+        },
+        item_kind::SPLIT => "2x",
         _ => "+2",
     }
 }
@@ -464,6 +473,8 @@ pub struct App {
     payout: Option<PayoutState>,
     ripples: [Ripple; MAX_RIPPLES],
     ripple_cursor: usize,
+    /// Something changed since the last presented frame.
+    dirty: bool,
 }
 
 impl App {
@@ -504,11 +515,59 @@ impl App {
             payout: None,
             ripples: [Ripple::default(); MAX_RIPPLES],
             ripple_cursor: 0,
+            dirty: true,
         }
     }
 
     pub fn background() -> Color {
         COL_BG
+    }
+
+    /// Request a redraw (input, window events, surface changes).
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Called after a frame has been presented.
+    pub fn frame_presented(&mut self) {
+        self.dirty = false;
+    }
+
+    /// Whether the next loop iteration has to render. A static screen with
+    /// no input and no running presentation is not redrawn at all.
+    pub fn needs_frame(&self) -> bool {
+        let now = self.now;
+        let timed_until = self
+            .glow_until
+            .max(self.rainbow_until)
+            .max(self.frame_until)
+            .max(self.error_until)
+            .max(self.special_until);
+        self.dirty
+            || self.pressed.iter().any(|&p| p > 0.0)
+            || self.fx.is_animating()
+            || self.fx.trauma > 0.0
+            || self.fx.hit_stop > 0.0
+            || self.queue.iter().any(|s| s.is_some())
+            || self.fly.as_ref().is_some_and(|f| now - f.start <= f.dur)
+            || self.payout.is_some()
+            || self.keys_fade_start.is_some()
+            || now < timed_until
+            || self.flash.is_some_and(|(start, dur, _)| now - start < dur)
+            || self.sink.is_some_and(|(start, dur, _)| now - start < dur)
+            || self.impact.as_ref().is_some_and(|(start, _, _)| now - start < 0.30)
+            || self.delta_pop.as_ref().is_some_and(|(_, start)| now - start < 0.45)
+            || self.digit_flash.as_ref().is_some_and(|(_, _, until)| now < *until)
+            || self.vibe_chip.is_some_and(|(_, until)| now < until)
+            || self.ripples.iter().any(|r| r.active && now - r.start < 0.45)
+            || self.equals_pulse_active()
+    }
+
+    /// The = key pulses while an operation is pending.
+    fn equals_pulse_active(&self) -> bool {
+        !self.calc.just_eval
+            && !self.calc.error
+            && self.calc.expr.chars().any(|c| "+-*/^".contains(c))
     }
 
     /// Platform wiring: persisted SOUND state, AAudio start, JNI vibrator.
@@ -648,6 +707,7 @@ impl App {
 
     pub fn on_touch_down(&mut self, x: f32, y: f32, layout: &Layout) {
         self.pointer_down = true;
+        self.dirty = true;
         if self.hist_open {
             let n = self.calc.history.len().min(8);
             for i in 0..n {
@@ -725,6 +785,7 @@ impl App {
 
     pub fn on_touch_up(&mut self) {
         self.pointer_down = false;
+        self.dirty = true;
     }
 
     /// Feed one key into the calculator (touch and ball hits share this
@@ -732,6 +793,7 @@ impl App {
     pub fn route_key(&mut self, idx: usize, layout: &Layout) {
         self.cancel_presentation();
         self.pressed[idx] = 1.0;
+        self.dirty = true;
         let key = KEY_DEFS[idx].key;
         let ev = match key {
             Key::Digit(d) => self.calc.press_digit(d),
@@ -1441,11 +1503,7 @@ impl App {
             KeyKind::Eq => (COL_KEY_EQ, COL_LABEL),
         };
         // Equals anticipation pulse while an operation is pending.
-        if def.key == Key::Equals
-            && !self.calc.just_eval
-            && !self.calc.error
-            && self.calc.expr.chars().any(|c| "+-*/^".contains(c))
-        {
+        if def.key == Key::Equals && self.equals_pulse_active() {
             let pulse = 0.5 + 0.5 * (self.now * 6.0).sin();
             let (hue, _) = self.hue_for_heat(self.calc.heat.max(1));
             fill = mix(fill, hsl(hue, 95.0, 55.0, 1.0), 0.18 + 0.22 * pulse);
@@ -1865,7 +1923,7 @@ impl App {
                     batch.rounded_rect(it.x - 20.0, it.y - 10.0, 40.0, 20.0, 10.0, col.with_alpha(0.92));
                     draw_text(
                         batch,
-                        item_label(it.kind),
+                        item_label(it),
                         it.x,
                         it.y + 3.6,
                         10.0,
@@ -2108,5 +2166,29 @@ mod tests {
         press(&mut app, &layout, &["4", "="]);
         run(&mut app, &layout, 1.0);
         assert_eq!(app.display_text(), "9");
+    }
+
+    #[test]
+    fn static_screen_needs_no_frames() {
+        let layout = Layout::compute(DESIGN_W, DESIGN_H);
+        let mut app = App::new();
+        assert!(app.needs_frame(), "first frame is always drawn");
+        app.frame_presented();
+        assert!(!app.needs_frame(), "idle screen is not redrawn");
+
+        press(&mut app, &layout, &["5", "+"]);
+        app.frame_presented();
+        run(&mut app, &layout, 3.0);
+        assert!(app.needs_frame(), "= pulses while an operation is pending");
+
+        press(&mut app, &layout, &["3", "="]);
+        run(&mut app, &layout, 0.05);
+        app.frame_presented();
+        assert!(app.needs_frame(), "result presentation still running");
+
+        run(&mut app, &layout, 6.0);
+        app.frame_presented();
+        assert_eq!(app.display_text(), "8");
+        assert!(!app.needs_frame(), "rendering stops once everything settles");
     }
 }

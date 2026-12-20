@@ -59,6 +59,18 @@ fn parity_with_mockup_js() {
         ("10^12", "1000000000000\tfalse"),
         ("3^-3", "0.037037037037\tfalse"),
         ("0.5/0.25", "2\tfalse"),
+        // Divisors of 1e9 and above (multi-limb BigInt division). Added
+        // 2026-12-09 after the Rust long division was found to misplace
+        // quotient digits for these; reference values from the same JS run.
+        ("1/1234567890", "0.00000000081\ttrue"),
+        ("5/2500000000", "0.000000002\tfalse"),
+        ("123456789012/987654321098", "0.124999998861\ttrue"),
+        ("0.0000000001*0.00000000001", "0\tfalse"),
+        ("999999999999/1000000000", "999.999999999\tfalse"),
+        ("1/3*3", "0.999999999999\ttrue"),
+        ("987654321987/123456789012", "8.000000080117\ttrue"),
+        ("1000000000000/7", "142857142857.142857142857\ttrue"),
+        ("0.000000001/3", "0.000000000333\ttrue"),
     ];
     for (expr, expected) in cases {
         assert_eq!(&run(expr), expected, "mismatch for {expr}");

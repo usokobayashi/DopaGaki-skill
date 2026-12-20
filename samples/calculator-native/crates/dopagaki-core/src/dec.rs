@@ -173,6 +173,26 @@ impl Dec {
         Some(Dec::parse(&float_to_dec_str(r)))
     }
 
+    /// Exact decimal square root, rounded to 12 fractional digits (half away
+    /// from zero) like every other confirmed value. Port of the mockup's
+    /// `sqrtStr`. Returns `None` for negative input.
+    ///
+    /// The root is taken by flooring at one digit beyond the kept precision
+    /// and then normalized; with that extra digit, rounding the floored value
+    /// gives the same result as rounding the true root.
+    pub fn sqrt(&self) -> Option<Dec> {
+        let d = self.clone().norm();
+        if d.m.is_negative() {
+            return None;
+        }
+        if d.m.is_zero() {
+            return Some(Dec::zero());
+        }
+        let t = MAX_SCALE.max((d.s + 1) / 2) + 1;
+        let n = d.m.mul_pow10((2 * t - d.s) as usize);
+        Some(Dec { m: n.isqrt()?, s: t }.norm())
+    }
+
     /// Port of JS `dStr`.
     pub fn to_string_dec(&self) -> String {
         let neg = self.m.is_negative();
@@ -309,6 +329,23 @@ mod tests {
         assert_eq!(d("2").pow(&d("-2")).unwrap().to_string_dec(), "0.25");
         assert_eq!(d("9").pow(&d("0.5")).unwrap().to_string_dec(), "3");
         assert_eq!(d("2").pow(&d("0.5")).unwrap().to_string_dec(), "1.41421356237");
+    }
+
+    #[test]
+    fn sqrt_exact_to_12_places() {
+        let sq = |s: &str| d(s).sqrt().map(|v| v.to_string_dec());
+        // Expected values from an exact decimal reference (Python decimal).
+        assert_eq!(sq("2").as_deref(), Some("1.414213562373"));
+        assert_eq!(sq("9").as_deref(), Some("3"));
+        assert_eq!(sq("0").as_deref(), Some("0"));
+        assert_eq!(sq("0.25").as_deref(), Some("0.5"));
+        assert_eq!(sq("2000000").as_deref(), Some("1414.213562373095"));
+        // f64 got these wrong in the low digits (999999.999998999992 etc.).
+        assert_eq!(sq("999999999998").as_deref(), Some("999999.999999"));
+        assert_eq!(sq("987654321987").as_deref(), Some("993807.990502692628"));
+        assert_eq!(sq("99999999999.5").as_deref(), Some("316227.766016047364"));
+        assert_eq!(sq("0.000000000002").as_deref(), Some("0.000001414214"));
+        assert_eq!(sq("-4"), None);
     }
 
     #[test]

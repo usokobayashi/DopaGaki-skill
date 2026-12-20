@@ -425,9 +425,9 @@ impl Renderer {
         }
     }
 
-    /// Re-read the surface size; updates the viewport and the design-unit
-    /// mapping when it changed. Call once per frame.
-    pub fn sync_size(&mut self) {
+    /// Pick up a changed surface size. Returns true when the size changed
+    /// (the caller then recomputes its cached layout).
+    pub fn sync_size(&mut self) -> bool {
         unsafe {
             let mut w: c_int = 0;
             let mut h: c_int = 0;
@@ -441,7 +441,9 @@ impl Renderer {
                 self.units_h = DESIGN_H;
                 self.offset_x = (w as f32 - DESIGN_W * self.scale) / 2.0;
                 self.offset_y = (h as f32 - DESIGN_H * self.scale) / 2.0;
+                return true;
             }
+            false
         }
     }
 
